@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const demo=require('./demo.json'),live=require('./ollama.json');
+for(const i of [1,2,4])assert.equal(demo.nodes[i].parameters.jsCode,live.nodes[i].parameters.jsCode);
+const run=(i,rows=[],plan=[])=>new Function('$input','$',demo.nodes[i].parameters.jsCode)({all:()=>rows},name=>{assert.equal(name,'Plan checks');return {all:()=>plan}});
+const p=run(2,run(1)),r=run(3,p),check=rows=>run(4,rows,p)[0].json;
+assert.equal(check(r).issues.length,2);
+assert.equal(check(r.slice(1)).status,'INCOMPLETE');
+assert.equal(check([...r,r[0]]).status,'INCOMPLETE');
+assert.equal(check([{json:{}},r[1]]).status,'INCOMPLETE');
+for(const text of ['','  ','X'.repeat(12001)])assert.throws(()=>run(2,[{json:{text}}]));
+assert.throws(()=>run(2,[...run(1),...run(1)]));
+assert.equal(run(2,[{json:{data:'A'.repeat(6001)}}]).length,4);
+const mutate=f=>check(r.map(x=>{const m=JSON.parse(x.json.message.content);f(m);return {json:{message:{content:JSON.stringify(m)}}}}));
+assert.equal(mutate(m=>m.results[0].rule=2).status,'INCOMPLETE');
+assert.ok(mutate(m=>m.results[0].issue='<img>').html.includes('&lt;img&gt;'));
+const clean=mutate(m=>m.results.forEach(a=>a.issue=''));
+assert.equal(clean.status,'NO_FINDINGS');assert.ok(clean.humanReviewRequired);
+console.log('Checks passed',check(r));
